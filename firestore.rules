@@ -1,0 +1,79 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProject(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.orientation in ['portrait', 'landscape'] &&
+             data.get('engineType', 'html5') in ['html5', 'godot4', 'defold'] &&
+             data.code is string && data.code.size() <= 120000 &&
+             data.get('shaderCode', '') is string && data.get('shaderCode', '').size() <= 30000 &&
+             data.get('sceneJson', '') is string && data.get('sceneJson', '').size() <= 120000 &&
+             data.aiSummary is string && data.aiSummary.size() <= 500 &&
+             data.tunableParams is list && data.tunableParams.size() <= 16 &&
+             (data.tunableParams.size() == 0 || data.tunableParams[0] is map) &&
+             data.sprites is list && data.sprites.size() <= 24 &&
+             (data.sprites.size() == 0 || data.sprites[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(projectId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(projectId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'description', 'orientation',
+                         'engineType', 'code', 'shaderCode', 'sceneJson',
+                         'aiSummary', 'tunableParams', 'sprites',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'description', 'orientation',
+                         'engineType', 'code', 'shaderCode', 'sceneJson',
+                         'aiSummary', 'tunableParams', 'sprites',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProject(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(projectId) &&
+                       isValidProject(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'orientation',
+                         'engineType', 'code', 'shaderCode', 'sceneJson',
+                         'aiSummary', 'tunableParams', 'sprites', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(projectId);
+    }
+  }
+}

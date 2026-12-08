@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "GameProject": {
+      "title": "GameProject",
+      "description": "A mobile-authored 2D game project (Godot 4 2D, Defold 2D, or 2D JS) with Scene Tree, TileMap, Shaders, SFX, tunable parameters, and pixel sprites.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the authenticated Google user who owns this project."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the game project (1-80 characters)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Short summary or prompt description of the game (0-400 characters)."
+        },
+        "orientation": {
+          "type": "string",
+          "enum": ["portrait", "landscape"],
+          "description": "Target canvas aspect orientation."
+        },
+        "engineType": {
+          "type": "string",
+          "enum": ["html5", "godot4", "defold"],
+          "description": "2D engine dialect: Godot 4 2D (.gd/.gdshader), Defold 2D (.script/.fp), or 2D JS."
+        },
+        "code": {
+          "type": "string",
+          "description": "Main script source code (.gd, .script, or game.js) up to 120000 characters."
+        },
+        "shaderCode": {
+          "type": "string",
+          "description": "2D hardware WebGL fragment shader (.gdshader, .fp, or .glsl) up to 30000 characters."
+        },
+        "sceneJson": {
+          "type": "string",
+          "description": "Serialized 2D Scene Tree, TileMap, Particles, Lighting, Camera, Animations, and SFX bank JSON up to 120000 characters."
+        },
+        "aiSummary": {
+          "type": "string",
+          "description": "Latest AI director summary or changelog for the project (0-500 characters)."
+        },
+        "tunableParams": {
+          "type": "array",
+          "description": "Bounded list (max 16) of AI-generated tunable gameplay parameter maps."
+        },
+        "sprites": {
+          "type": "array",
+          "description": "Bounded list (max 24) of 16x16 pixel sprite maps (palette + rows)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp() on every write."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "description",
+        "orientation",
+        "engineType",
+        "code",
+        "shaderCode",
+        "sceneJson",
+        "aiSummary",
+        "tunableParams",
+        "sprites",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/GameProject"
+      },
+      "description": "User-scoped 2D game projects owned exclusively by the authenticated user."
+    }
+  }
+}

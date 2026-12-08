@@ -1,0 +1,6 @@
+{
+  "name": "PocketForge",
+  "description": "AI-powered mobile game studio with live virtual gamepad preview, AI pixel sprite generator, cloud sync, and HTML5/Windows desktop export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
