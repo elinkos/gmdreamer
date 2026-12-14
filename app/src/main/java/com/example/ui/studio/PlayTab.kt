@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -49,11 +51,14 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,12 +87,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.domain.model.GameProject
+import com.example.domain.model.TunableParam
 import com.example.domain.runtime.PocketEngineRuntime
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalStudioColors
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -125,7 +132,8 @@ fun PlayTab(
     workspaceState: WorkspaceUiState,
     onRestart: () -> Unit,
     onLog: (String, String) -> Unit,
-    onAskAiToFixError: (String) -> Unit
+    onAskAiToFixError: (String) -> Unit,
+    onParamChange: (String, Double) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val studioColors = LocalStudioColors.current
@@ -133,6 +141,8 @@ fun PlayTab(
     var showGamepad by remember { mutableStateOf(true) }
     var useAnalogJoystick by remember { mutableStateOf(true) }
     var isFullscreen by remember { mutableStateOf(false) }
+    var showDebugTools by remember { mutableStateOf(false) }
+    var showLiveParams by remember { mutableStateOf(false) }
     var showConsole by remember { mutableStateOf(false) }
     var showDebugger by remember { mutableStateOf(false) }
     var isPaused by remember(project.id, workspaceState.runtimeRunToken) { mutableStateOf(false) }
@@ -308,6 +318,12 @@ fun PlayTab(
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
                     FullscreenHudChip(
+                        icon = Icons.Default.Gamepad,
+                        contentDesc = if (useAnalogJoystick) "切换十字键" else "切换摇杆",
+                        testTag = "fullscreen_joystick_toggle",
+                        onClick = { useAnalogJoystick = !useAnalogJoystick }
+                    )
+                    FullscreenHudChip(
                         icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
                         contentDesc = if (isPaused) "继续" else "暂停",
                         testTag = "fullscreen_pause_toggle",
@@ -357,7 +373,7 @@ fun PlayTab(
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom
                     ) {
                         GamepadTextButton(
                             label = "B",
@@ -377,7 +393,8 @@ fun PlayTab(
                             isCircle = true,
                             translucent = true,
                             accentColor = MaterialTheme.colorScheme.primary,
-                            onInput = ::sendGamepadInput
+                            onInput = ::sendGamepadInput,
+                            modifier = Modifier.padding(bottom = 16.dp)
                         )
                     }
                 }
@@ -392,7 +409,9 @@ fun PlayTab(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Top Runner & Live Debugger Controls (horizontally scrollable for narrow phones)
+        // Primary Play Controls (high-frequency actions first; debug tools grouped into collapsible drawer)
+        val hasRuntimeError = workspaceState.latestRuntimeError != null
+        val activeDebugCount = listOf(showDebugger, physicsDebug, showConsole).count { it }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -430,15 +449,6 @@ fun PlayTab(
                     modifier = Modifier.testTag("play_pause_button")
                 )
                 FilterChip(
-                    selected = false,
-                    onClick = { stepOneFrame() },
-                    leadingIcon = {
-                        Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    label = { Text("单步") },
-                    modifier = Modifier.testTag("play_step_button")
-                )
-                FilterChip(
                     selected = isFullscreen,
                     onClick = { isFullscreen = true },
                     leadingIcon = {
@@ -464,37 +474,45 @@ fun PlayTab(
                         modifier = Modifier.testTag("play_toggle_joystick_mode")
                     )
                 }
-                FilterChip(
-                    selected = showDebugger,
-                    onClick = { showDebugger = !showDebugger },
-                    leadingIcon = {
-                        Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    label = { Text("调试器") },
-                    modifier = Modifier.testTag("play_toggle_debugger")
-                )
-                if (project.shaderCode.isNotBlank()) {
+                if (project.tunableParams.isNotEmpty()) {
                     FilterChip(
-                        selected = shaderActive,
-                        onClick = { shaderActive = !shaderActive },
-                        label = { Text("Shader") },
-                        modifier = Modifier.testTag("play_toggle_shader")
+                        selected = showLiveParams,
+                        onClick = { showLiveParams = !showLiveParams },
+                        leadingIcon = {
+                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("调参") },
+                        modifier = Modifier.testTag("play_toggle_live_params")
                     )
                 }
                 FilterChip(
-                    selected = physicsDebug,
-                    onClick = { physicsDebug = !physicsDebug },
-                    label = { Text("碰撞框") },
-                    modifier = Modifier.testTag("play_toggle_physics_debug")
-                )
-                FilterChip(
-                    selected = showConsole,
-                    onClick = { showConsole = !showConsole },
+                    selected = showDebugTools || activeDebugCount > 0,
+                    onClick = { showDebugTools = !showDebugTools },
                     leadingIcon = {
-                        Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
-                    label = { Text("日志(${workspaceState.runtimeLogs.size})") },
-                    modifier = Modifier.testTag("play_toggle_console")
+                    label = {
+                        Text(
+                            when {
+                                hasRuntimeError -> "调试(!)"
+                                activeDebugCount > 0 -> "调试($activeDebugCount)"
+                                else -> "调试"
+                            }
+                        )
+                    },
+                    colors = if (hasRuntimeError) {
+                        FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            labelColor = MaterialTheme.colorScheme.onErrorContainer,
+                            iconColor = MaterialTheme.colorScheme.error,
+                            selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        FilterChipDefaults.filterChipColors()
+                    },
+                    modifier = Modifier.testTag("play_toggle_debug_drawer")
                 )
             }
 
@@ -511,6 +529,66 @@ fun PlayTab(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                 )
             }
+        }
+
+        // Collapsible Secondary Debug Toolbar (Single-Step, Debugger, Hitboxes, Shader, Logs)
+        AnimatedVisibility(visible = showDebugTools) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = false,
+                    onClick = { stepOneFrame() },
+                    leadingIcon = {
+                        Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("单步") },
+                    modifier = Modifier.testTag("play_step_button")
+                )
+                FilterChip(
+                    selected = showDebugger,
+                    onClick = { showDebugger = !showDebugger },
+                    leadingIcon = {
+                        Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("调试器") },
+                    modifier = Modifier.testTag("play_toggle_debugger")
+                )
+                FilterChip(
+                    selected = physicsDebug,
+                    onClick = { physicsDebug = !physicsDebug },
+                    label = { Text("碰撞框") },
+                    modifier = Modifier.testTag("play_toggle_physics_debug")
+                )
+                if (project.shaderCode.isNotBlank()) {
+                    FilterChip(
+                        selected = shaderActive,
+                        onClick = { shaderActive = !shaderActive },
+                        label = { Text("Shader") },
+                        modifier = Modifier.testTag("play_toggle_shader")
+                    )
+                }
+                FilterChip(
+                    selected = showConsole,
+                    onClick = { showConsole = !showConsole },
+                    leadingIcon = {
+                        Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("日志(${workspaceState.runtimeLogs.size})") },
+                    modifier = Modifier.testTag("play_toggle_console")
+                )
+            }
+        }
+
+        // Collapsible Inline Live Parameter Sliders (tune gameplay feel without leaving PlayTab)
+        AnimatedVisibility(visible = showLiveParams && project.tunableParams.isNotEmpty()) {
+            PlayLiveParamsPanel(
+                params = project.tunableParams,
+                onParamChange = onParamChange
+            )
         }
 
         // One-tap AI Agent Auto-Fix banner when a JS runtime error occurs
@@ -850,10 +928,10 @@ private fun VirtualGamepadDeck(
                     onInput = onButtonInput
                 )
 
-                // Right: B & A Action Buttons (staggered like classic handhelds for thumb comfort)
+                // Right: B & A Action Buttons (diagonally staggered like classic handhelds for thumb arc)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(if (isCompactPhone) 8.dp else 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Bottom
                 ) {
                     GamepadTextButton(
                         label = "B",
@@ -863,7 +941,8 @@ private fun VirtualGamepadDeck(
                         isCircle = true,
                         translucent = false,
                         accentColor = MaterialTheme.colorScheme.secondary,
-                        onInput = onButtonInput
+                        onInput = onButtonInput,
+                        modifier = Modifier.padding(top = 14.dp)
                     )
                     GamepadTextButton(
                         label = "A",
@@ -873,9 +952,77 @@ private fun VirtualGamepadDeck(
                         isCircle = true,
                         translucent = false,
                         accentColor = MaterialTheme.colorScheme.primary,
-                        onInput = onButtonInput
+                        onInput = onButtonInput,
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayLiveParamsPanel(
+    params: List<TunableParam>,
+    onParamChange: (String, Double) -> Unit
+) {
+    val studioColors = LocalStudioColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, studioColors.borderSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 156.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            params.forEach { param ->
+                val range = (param.max - param.min).coerceAtLeast(0.001)
+                val formattedValue = if (param.step >= 1.0) {
+                    param.value.toInt().toString()
+                } else {
+                    String.format(Locale.US, "%.2f", param.value)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = param.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = formattedValue,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = param.value.toFloat().coerceIn(param.min.toFloat(), param.max.toFloat()),
+                    onValueChange = { raw ->
+                        val snapped = if (param.step > 0.0) {
+                            kotlin.math.round(raw / param.step) * param.step
+                        } else {
+                            raw.toDouble()
+                        }
+                        onParamChange(param.key, snapped.coerceIn(param.min, param.max))
+                    },
+                    valueRange = param.min.toFloat()..(param.min + range).toFloat(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .testTag("play_live_param_${param.key}")
+                )
             }
         }
     }
@@ -1112,7 +1259,8 @@ private fun GamepadTextButton(
     isCircle: Boolean,
     translucent: Boolean,
     accentColor: Color = MaterialTheme.colorScheme.onSurface,
-    onInput: (String, Boolean) -> Unit
+    onInput: (String, Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val studioColors = LocalStudioColors.current
     val haptic = LocalHapticFeedback.current
@@ -1124,7 +1272,7 @@ private fun GamepadTextButton(
         shape = shape,
         color = if (pressed) accentColor.copy(alpha = 0.36f) else baseColor,
         border = BorderStroke(1.5.dp, if (pressed) accentColor else if (translucent) accentColor.copy(alpha = 0.55f) else studioColors.borderSubtle),
-        modifier = Modifier
+        modifier = modifier
             .size(width = width, height = height)
             .clip(shape)
             .pointerInput(inputKey) {

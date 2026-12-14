@@ -3,7 +3,8 @@ package com.example.ui.studio
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -58,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -211,15 +215,25 @@ private fun SceneViewportAndInspector(
     }
     var fineNudge by remember { mutableStateOf(false) }
     var showAddNodeDialog by remember { mutableStateOf(false) }
+    var isDraggingNode by remember { mutableStateOf(false) }
+    var sceneUndoStack by remember(project.id) { mutableStateOf<List<List<SceneNode2D>>>(emptyList()) }
+    var sceneRedoStack by remember(project.id) { mutableStateOf<List<List<SceneNode2D>>>(emptyList()) }
 
     val selectedNode = scene.nodes.firstOrNull { it.id == selectedNodeId } ?: scene.nodes.firstOrNull()
 
-    fun updateNode(updated: SceneNode2D) {
+    fun pushSceneUndo(snapshot: List<SceneNode2D> = scene.nodes) {
+        sceneUndoStack = (sceneUndoStack + listOf(snapshot)).takeLast(25)
+        sceneRedoStack = emptyList()
+    }
+
+    fun updateNode(updated: SceneNode2D, recordUndo: Boolean = false) {
+        if (recordUndo) pushSceneUndo()
         val nextNodes = scene.nodes.map { if (it.id == updated.id) updated else it }
         onUpdateScene(scene.copy(nodes = nextNodes), false)
     }
 
     fun duplicateNode(source: SceneNode2D) {
+        pushSceneUndo()
         val copyNode = source.copy(
             id = "go_${System.currentTimeMillis()}",
             name = "${source.name}_copy",
@@ -232,6 +246,7 @@ private fun SceneViewportAndInspector(
     }
 
     fun deleteSelectedNode(target: SceneNode2D) {
+        pushSceneUndo()
         val next = scene.nodes.filterNot { it.id == target.id }
         selectedNodeId = next.firstOrNull()?.id
         onUpdateScene(scene.copy(nodes = next), false)
@@ -243,8 +258,32 @@ private fun SceneViewportAndInspector(
         val dyWorld = if (isDefoldYUp) dyScreenUpPositive else -dyScreenUpPositive
         val nx = (target.x + dx).coerceIn(8.0, ori.width - 8.0)
         val ny = (target.y + dyWorld).coerceIn(8.0, ori.height - 8.0)
-        updateNode(target.copy(x = nx, y = ny))
+        updateNode(target.copy(x = nx, y = ny), recordUndo = true)
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    val latestScene by rememberUpdatedState(scene)
+    val latestOri by rememberUpdatedState(ori)
+    val latestSnap by rememberUpdatedState(snapToGrid)
+    val latestYUp by rememberUpdatedState(isDefoldYUp)
+    val latestOnUpdateScene by rememberUpdatedState(onUpdateScene)
+
+    fun screenToWorld(pos: Offset, wPx: Float, hPx: Float, zoom: Float, focusWorld: Offset): Pair<Double, Double> {
+        val o = latestOri
+        val yUp = latestYUp
+        val sx = wPx / o.width.toFloat()
+        val sy = hPx / o.height.toFloat()
+        val rawFx = focusWorld.x * sx
+        val rawFy = if (yUp) hPx - focusWorld.y * sy else focusWorld.y * sy
+        val minFx = wPx / (2f * zoom)
+        val minFy = hPx / (2f * zoom)
+        val cFx = if (zoom <= 1f) wPx / 2f else rawFx.coerceIn(minFx, wPx - minFx)
+        val cFy = if (zoom <= 1f) hPx / 2f else rawFy.coerceIn(minFy, hPx - minFy)
+        val baseX = cFx + (pos.x - wPx / 2f) / zoom
+        val baseY = cFy + (pos.y - hPx / 2f) / zoom
+        val wx = ((baseX / wPx) * o.width).toDouble()
+        val wy = (if (yUp) (1f - baseY / hPx) * o.height else (baseY / hPx) * o.height).toDouble()
+        return wx to wy
     }
 
     LazyColumn(
@@ -252,7 +291,7 @@ private fun SceneViewportAndInspector(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 16.dp)
     ) {
-        // 1. Touch 2D Viewport Canvas + Zoom + Precision Nudge Bar
+        // 1. Touch 2D Viewport Canvas + Zoom + Undo/Redo + Precision Nudge Bar
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -270,9 +309,9 @@ private fun SceneViewportAndInspector(
                     ) {
                         Text(
                             text = if (isDefoldYUp) {
-                                "Defold 视口 (${ori.width}×${ori.height})"
+                                "Defold (${ori.width}×${ori.height})"
                             } else {
-                                "${project.resolvedEngineType.shortBadge} 视口 (${ori.width}×${ori.height})"
+                                "${project.resolvedEngineType.shortBadge} (${ori.width}×${ori.height})"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF94A3B8)
@@ -303,6 +342,36 @@ private fun SceneViewportAndInspector(
                                 .height(28.dp)
                                 .testTag("viewport_snap_toggle")
                         )
+                        IconButton(
+                            onClick = {
+                                val prev = sceneUndoStack.lastOrNull() ?: return@IconButton
+                                sceneRedoStack = (sceneRedoStack + listOf(scene.nodes)).takeLast(25)
+                                sceneUndoStack = sceneUndoStack.dropLast(1)
+                                onUpdateScene(scene.copy(nodes = prev), false)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                            enabled = sceneUndoStack.isNotEmpty(),
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("scene_undo_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销场景操作", tint = Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                val next = sceneRedoStack.lastOrNull() ?: return@IconButton
+                                sceneUndoStack = (sceneUndoStack + listOf(scene.nodes)).takeLast(25)
+                                sceneRedoStack = sceneRedoStack.dropLast(1)
+                                onUpdateScene(scene.copy(nodes = next), false)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                            enabled = sceneRedoStack.isNotEmpty(),
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("scene_redo_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "重做场景操作", tint = Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
 
@@ -310,7 +379,7 @@ private fun SceneViewportAndInspector(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(236.dp),
+                            .height(248.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(
@@ -319,67 +388,110 @@ private fun SceneViewportAndInspector(
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(parseComposeColor(scene.world.bgColorHex, Color(0xFF090D1A)))
-                                .pointerInput(scene.nodes, ori, snapToGrid, isDefoldYUp, viewportZoom, zoomFocusWorld) {
-                                    detectTapGestures { tap ->
-                                        val wPx = size.width.toFloat()
-                                        val hPx = size.height.toFloat()
-                                        val sx = wPx / ori.width.toFloat()
-                                        val sy = hPx / ori.height.toFloat()
-                                        val rawFx = zoomFocusWorld.x * sx
-                                        val rawFy = if (isDefoldYUp) hPx - zoomFocusWorld.y * sy else zoomFocusWorld.y * sy
-                                        val minFx = wPx / (2f * viewportZoom)
-                                        val minFy = hPx / (2f * viewportZoom)
-                                        val cFx = if (viewportZoom <= 1f) wPx / 2f else rawFx.coerceIn(minFx, wPx - minFx)
-                                        val cFy = if (viewportZoom <= 1f) hPx / 2f else rawFy.coerceIn(minFy, hPx - minFy)
-                                        val baseX = cFx + (tap.x - wPx / 2f) / viewportZoom
-                                        val baseY = cFy + (tap.y - hPx / 2f) / viewportZoom
-                                        val wx = (baseX / wPx) * ori.width
-                                        val wy = if (isDefoldYUp) (1f - baseY / hPx) * ori.height else (baseY / hPx) * ori.height
-                                        val hit = scene.nodes.minByOrNull { n ->
-                                            hypot(n.x - wx, n.y - wy)
-                                        }
-                                        if (hit != null && hypot(hit.x - wx, hit.y - wy) <= maxOf(hit.width, 38.0)) {
-                                            selectedNodeId = hit.id
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                    }
-                                }
-                                .pointerInput(scene.nodes, selectedNodeId, ori, snapToGrid, isDefoldYUp, viewportZoom, zoomFocusWorld) {
-                                    detectDragGestures(
-                                        onDragStart = { start ->
+                                .pointerInput(project.id) {
+                                    detectTapGestures(
+                                        onDoubleTap = { tap ->
                                             val wPx = size.width.toFloat()
                                             val hPx = size.height.toFloat()
-                                            val sx = wPx / ori.width.toFloat()
-                                            val sy = hPx / ori.height.toFloat()
-                                            val rawFx = zoomFocusWorld.x * sx
-                                            val rawFy = if (isDefoldYUp) hPx - zoomFocusWorld.y * sy else zoomFocusWorld.y * sy
-                                            val minFx = wPx / (2f * viewportZoom)
-                                            val minFy = hPx / (2f * viewportZoom)
-                                            val cFx = if (viewportZoom <= 1f) wPx / 2f else rawFx.coerceIn(minFx, wPx - minFx)
-                                            val cFy = if (viewportZoom <= 1f) hPx / 2f else rawFy.coerceIn(minFy, hPx - minFy)
-                                            val baseX = cFx + (start.x - wPx / 2f) / viewportZoom
-                                            val baseY = cFy + (start.y - hPx / 2f) / viewportZoom
-                                            val wx = (baseX / wPx) * ori.width
-                                            val wy = if (isDefoldYUp) (1f - baseY / hPx) * ori.height else (baseY / hPx) * ori.height
-                                            val hit = scene.nodes.minByOrNull { hypot(it.x - wx, it.y - wy) }
-                                            if (hit != null && hypot(hit.x - wx, hit.y - wy) <= maxOf(hit.width, 42.0)) {
-                                                selectedNodeId = hit.id
+                                            if (viewportZoom > 1f) {
+                                                viewportZoom = 1f
+                                                zoomFocusWorld = Offset(latestOri.width / 2f, latestOri.height / 2f)
+                                            } else {
+                                                val (wx, wy) = screenToWorld(tap, wPx, hPx, viewportZoom, zoomFocusWorld)
+                                                viewportZoom = 1.5f
+                                                zoomFocusWorld = Offset(wx.toFloat(), wy.toFloat())
                                             }
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            val active = scene.nodes.firstOrNull { it.id == selectedNodeId } ?: return@detectDragGestures
-                                            val dxWorld = (dragAmount.x / (size.width * viewportZoom)) * ori.width
-                                            val dyWorld = if (isDefoldYUp) -(dragAmount.y / (size.height * viewportZoom)) * ori.height else (dragAmount.y / (size.height * viewportZoom)) * ori.height
-                                            var nx = (active.x + dxWorld).coerceIn(8.0, ori.width - 8.0)
-                                            var ny = (active.y + dyWorld).coerceIn(8.0, ori.height - 8.0)
-                                            if (snapToGrid) {
-                                                nx = ((nx / 8.0).roundToInt() * 8.0)
-                                                ny = ((ny / 8.0).roundToInt() * 8.0)
+                                        onTap = { tap ->
+                                            val (wx, wy) = screenToWorld(
+                                                tap,
+                                                size.width.toFloat(),
+                                                size.height.toFloat(),
+                                                viewportZoom,
+                                                zoomFocusWorld
+                                            )
+                                            val hit = latestScene.nodes.minByOrNull { n ->
+                                                hypot(n.x - wx, n.y - wy)
                                             }
-                                            updateNode(active.copy(x = nx, y = ny))
+                                            if (hit != null && hypot(hit.x - wx, hit.y - wy) <= maxOf(hit.width, 40.0)) {
+                                                selectedNodeId = hit.id
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
                                         }
                                     )
+                                }
+                                .pointerInput(project.id) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val wPx = size.width.toFloat()
+                                        val hPx = size.height.toFloat()
+                                        if (wPx <= 0f || hPx <= 0f) return@awaitEachGesture
+                                        val (startWx, startWy) = screenToWorld(down.position, wPx, hPx, viewportZoom, zoomFocusWorld)
+                                        val nodesAtDown = latestScene.nodes
+                                        val hit = nodesAtDown.minByOrNull { hypot(it.x - startWx, it.y - startWy) }
+                                        val hitRadius = maxOf(hit?.width ?: 0.0, 44.0) / viewportZoom.coerceAtLeast(1f)
+                                        val draggedNode = if (hit != null && hypot(hit.x - startWx, hit.y - startWy) <= maxOf(hitRadius, 32.0)) {
+                                            hit
+                                        } else {
+                                            null
+                                        }
+
+                                        if (draggedNode != null) {
+                                            selectedNodeId = draggedNode.id
+                                        }
+
+                                        var prevPos = down.position
+                                        var moved = false
+                                        var workingX = draggedNode?.x ?: 0.0
+                                        var workingY = draggedNode?.y ?: 0.0
+                                        val panEmptySpace = draggedNode == null && viewportZoom > 1f
+
+                                        if (draggedNode != null || panEmptySpace) {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null || !change.pressed) break
+                                                val delta = change.position - prevPos
+                                                if (!moved && hypot(delta.x, delta.y) < 3f) continue
+                                                change.consume()
+                                                prevPos = change.position
+
+                                                if (draggedNode != null) {
+                                                    if (!moved) {
+                                                        moved = true
+                                                        isDraggingNode = true
+                                                        pushSceneUndo(latestScene.nodes)
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    val o = latestOri
+                                                    val dxWorld = (delta.x / (wPx * viewportZoom)) * o.width
+                                                    val dyWorld = if (latestYUp) -(delta.y / (hPx * viewportZoom)) * o.height else (delta.y / (hPx * viewportZoom)) * o.height
+                                                    workingX = (workingX + dxWorld).coerceIn(8.0, o.width - 8.0)
+                                                    workingY = (workingY + dyWorld).coerceIn(8.0, o.height - 8.0)
+                                                    val finalX = if (latestSnap) ((workingX / 8.0).roundToInt() * 8.0) else workingX
+                                                    val finalY = if (latestSnap) ((workingY / 8.0).roundToInt() * 8.0) else workingY
+                                                    val curScene = latestScene
+                                                    val nextNodes = curScene.nodes.map {
+                                                        if (it.id == draggedNode.id) it.copy(x = finalX, y = finalY) else it
+                                                    }
+                                                    latestOnUpdateScene(curScene.copy(nodes = nextNodes), false)
+                                                } else if (panEmptySpace) {
+                                                    moved = true
+                                                    val o = latestOri
+                                                    val dxWorld = (delta.x / (wPx * viewportZoom)) * o.width
+                                                    val dyWorld = if (latestYUp) -(delta.y / (hPx * viewportZoom)) * o.height else (delta.y / (hPx * viewportZoom)) * o.height
+                                                    val minX = o.width / (2f * viewportZoom)
+                                                    val minY = o.height / (2f * viewportZoom)
+                                                    zoomFocusWorld = Offset(
+                                                        (zoomFocusWorld.x - dxWorld.toFloat()).coerceIn(minX, o.width - minX),
+                                                        (zoomFocusWorld.y - dyWorld.toFloat()).coerceIn(minY, o.height - minY)
+                                                    )
+                                                }
+                                            }
+                                            isDraggingNode = false
+                                        }
+                                    }
                                 }
                                 .testTag("scene_2d_viewport")
                         ) {
@@ -520,6 +632,24 @@ private fun SceneViewportAndInspector(
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        // Floating coordinate readout pill (prevents thumb occlusion while dragging)
+                        if (selectedNode != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isDraggingNode) Color(0xE60284C7) else Color(0xB30F172A),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(6.dp)
+                            ) {
+                                Text(
+                                    text = "/${selectedNode.name}  (${selectedNode.x.roundToInt()}, ${selectedNode.y.roundToInt()})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
                             }
                         }
                     }
@@ -728,6 +858,7 @@ private fun SceneViewportAndInspector(
                                     spriteName = project.sprites.firstOrNull()?.name.orEmpty(),
                                     groupTag = if (nodeType == Node2DType.CHARACTER_BODY_2D) "player" else ""
                                 )
+                                pushSceneUndo()
                                 onUpdateScene(scene.copy(nodes = scene.nodes + newNode), false)
                                 selectedNodeId = newNode.id
                                 showAddNodeDialog = false

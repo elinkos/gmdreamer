@@ -3,8 +3,8 @@ package com.example.ui.studio
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,8 +129,13 @@ internal fun TileMapPainterPanel(
     val tm = scene.tileMap
     val palMap = remember(tm.palette) { tm.palette.associateBy { it.symbol } }
 
-    fun pushUndo() {
-        undoStack = (undoStack + listOf(tm.grid)).takeLast(20)
+    val latestScene by rememberUpdatedState(scene)
+    val latestOnUpdateScene by rememberUpdatedState(onUpdateScene)
+    val latestActiveBrush by rememberUpdatedState(activeBrush)
+    val latestToolMode by rememberUpdatedState(toolMode)
+
+    fun pushUndo(gridSnapshot: List<String> = latestScene.tileMap.grid) {
+        undoStack = (undoStack + listOf(gridSnapshot)).takeLast(20)
         redoStack = emptyList()
     }
 
@@ -143,23 +149,13 @@ internal fun TileMapPainterPanel(
         )
     }
 
-    fun paintAtOffset(offset: Offset, widthPx: Float, heightPx: Float, recordUndo: Boolean) {
-        if (widthPx <= 0f || heightPx <= 0f || toolMode == TileToolMode.PAN) return
+    fun offsetToCell(offset: Offset, widthPx: Float, heightPx: Float, targetTm: TileMap2D): Pair<Int, Int> {
         val focus = clampedFocus(widthPx, heightPx, tileZoom)
         val baseX = focus.x + (offset.x - widthPx / 2f) / tileZoom
         val baseY = focus.y + (offset.y - heightPx / 2f) / tileZoom
-        val col = ((baseX / widthPx) * tm.cols).toInt().coerceIn(0, tm.cols - 1)
-        val row = ((baseY / heightPx) * tm.rows).toInt().coerceIn(0, tm.rows - 1)
-        if (toolMode == TileToolMode.FILL) {
-            if (tm.tileAt(col, row) != activeBrush) {
-                if (recordUndo) pushUndo()
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onUpdateScene(scene.copy(tileMap = floodFillTileMap(tm, col, row, activeBrush)), false)
-            }
-        } else if (tm.tileAt(col, row) != activeBrush) {
-            if (recordUndo) pushUndo()
-            onUpdateScene(scene.copy(tileMap = tm.withTile(col, row, activeBrush)), false)
-        }
+        val col = ((baseX / widthPx) * targetTm.cols).toInt().coerceIn(0, targetTm.cols - 1)
+        val row = ((baseY / heightPx) * targetTm.rows).toInt().coerceIn(0, targetTm.rows - 1)
+        return col to row
     }
 
     LazyColumn(
@@ -288,33 +284,68 @@ internal fun TileMapPainterPanel(
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xFF090D1A))
-                                .pointerInput(tm, activeBrush, toolMode, tileZoom, panNormX, panNormY) {
-                                    detectTapGestures { offset ->
-                                        paintAtOffset(offset, size.width.toFloat(), size.height.toFloat(), recordUndo = true)
-                                    }
-                                }
-                                .pointerInput(tm, activeBrush, toolMode, tileZoom, panNormX, panNormY) {
-                                    var recorded = false
-                                    detectDragGestures(
-                                        onDragStart = { start ->
-                                            recorded = false
-                                            if (toolMode != TileToolMode.PAN) {
-                                                paintAtOffset(start, size.width.toFloat(), size.height.toFloat(), recordUndo = true)
-                                                recorded = true
+                                .pointerInput(project.id) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        down.consume()
+                                        val wPx = size.width.toFloat()
+                                        val hPx = size.height.toFloat()
+                                        if (wPx <= 0f || hPx <= 0f) return@awaitEachGesture
+
+                                        val mode = latestToolMode
+                                        val brush = latestActiveBrush
+                                        var workingTm = latestScene.tileMap
+                                        var undoRecorded = false
+                                        var prevPos = down.position
+
+                                        if (mode == TileToolMode.FILL) {
+                                            val (col, row) = offsetToCell(down.position, wPx, hPx, workingTm)
+                                            if (workingTm.tileAt(col, row) != brush) {
+                                                pushUndo(workingTm.grid)
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                latestOnUpdateScene(
+                                                    latestScene.copy(tileMap = floodFillTileMap(workingTm, col, row, brush)),
+                                                    false
+                                                )
                                             }
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            if (toolMode == TileToolMode.PAN && tileZoom > 1f) {
-                                                val minN = 1f / (2f * tileZoom)
-                                                panNormX = (panNormX - dragAmount.x / (size.width * tileZoom)).coerceIn(minN, 1f - minN)
-                                                panNormY = (panNormY - dragAmount.y / (size.height * tileZoom)).coerceIn(minN, 1f - minN)
-                                            } else if (toolMode == TileToolMode.BRUSH) {
-                                                paintAtOffset(change.position, size.width.toFloat(), size.height.toFloat(), recordUndo = !recorded)
-                                                recorded = true
+                                            return@awaitEachGesture
+                                        }
+
+                                        if (mode == TileToolMode.BRUSH) {
+                                            val (col, row) = offsetToCell(down.position, wPx, hPx, workingTm)
+                                            if (workingTm.tileAt(col, row) != brush) {
+                                                pushUndo(workingTm.grid)
+                                                undoRecorded = true
+                                                workingTm = workingTm.withTile(col, row, brush)
+                                                latestOnUpdateScene(latestScene.copy(tileMap = workingTm), false)
                                             }
                                         }
-                                    )
+
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change == null || !change.pressed) break
+                                            val delta = change.position - prevPos
+                                            prevPos = change.position
+                                            change.consume()
+
+                                            if (mode == TileToolMode.PAN && tileZoom > 1f) {
+                                                val minN = 1f / (2f * tileZoom)
+                                                panNormX = (panNormX - delta.x / (wPx * tileZoom)).coerceIn(minN, 1f - minN)
+                                                panNormY = (panNormY - delta.y / (hPx * tileZoom)).coerceIn(minN, 1f - minN)
+                                            } else if (mode == TileToolMode.BRUSH) {
+                                                val (col, row) = offsetToCell(change.position, wPx, hPx, workingTm)
+                                                if (workingTm.tileAt(col, row) != brush) {
+                                                    if (!undoRecorded) {
+                                                        pushUndo(workingTm.grid)
+                                                        undoRecorded = true
+                                                    }
+                                                    workingTm = workingTm.withTile(col, row, brush)
+                                                    latestOnUpdateScene(latestScene.copy(tileMap = workingTm), false)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 .testTag("tilemap_paint_canvas")
                         ) {

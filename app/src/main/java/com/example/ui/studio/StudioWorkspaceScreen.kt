@@ -273,7 +273,8 @@ fun StudioWorkspaceScreen(
                                 workspaceState = workspaceState,
                                 onRestart = onRestartRuntime,
                                 onLog = onRuntimeLog,
-                                onAskAiToFixError = onFixRuntimeErrorWithAi
+                                onAskAiToFixError = onFixRuntimeErrorWithAi,
+                                onParamChange = onParamChange
                             )
                             StudioTab.SPRITE_LAB -> SpriteLabTab(
                                 project = project,

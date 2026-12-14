@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.StopCircle
@@ -66,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,6 +108,7 @@ fun AiDirectorTab(
     var paramsExpanded by remember { mutableStateOf(false) }
     val studioColors = LocalStudioColors.current
     val listState = rememberLazyListState()
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val latestStepCount = workspaceState.chatFeed.lastOrNull()?.agentSteps?.size ?: 0
     LaunchedEffect(workspaceState.chatFeed.size, latestStepCount) {
@@ -343,7 +346,7 @@ fun AiDirectorTab(
             }
 
             // Agent Conversation + Live Tool Execution Feed
-            items(workspaceState.chatFeed, key = { it.id }) { entry ->
+            itemsIndexed(workspaceState.chatFeed, key = { _, it -> it.id }) { index, entry ->
                 if (entry.isUser) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -371,10 +374,22 @@ fun AiDirectorTab(
                         }
                     }
                 } else {
+                    val precedingPrompt = remember(workspaceState.chatFeed, index) {
+                        workspaceState.chatFeed
+                            .subList(0, index)
+                            .lastOrNull { it.isUser }
+                            ?.text
+                    }
                     AgentResponseCard(
                         entry = entry,
                         borderColor = studioColors.borderSubtle,
-                        onJumpToPlay = onJumpToPlay
+                        onJumpToPlay = onJumpToPlay,
+                        retryPrompt = precedingPrompt,
+                        canRetry = !workspaceState.isAiBusy,
+                        onRetry = { prompt ->
+                            keyboardController?.hide()
+                            onSendInstruction(prompt)
+                        }
                     )
                 }
             }
@@ -470,6 +485,7 @@ fun AiDirectorTab(
                         onClick = {
                             val text = instruction
                             instruction = ""
+                            keyboardController?.hide()
                             onSendInstruction(text)
                         },
                         enabled = instruction.isNotBlank() && !workspaceState.isAiBusy,
@@ -501,7 +517,10 @@ fun AiDirectorTab(
 private fun AgentResponseCard(
     entry: AiChatEntry,
     borderColor: androidx.compose.ui.graphics.Color,
-    onJumpToPlay: () -> Unit
+    onJumpToPlay: () -> Unit,
+    retryPrompt: String? = null,
+    canRetry: Boolean = true,
+    onRetry: (String) -> Unit = {}
 ) {
     val containerColor = if (entry.isError) {
         MaterialTheme.colorScheme.errorContainer
@@ -586,6 +605,23 @@ private fun AgentResponseCard(
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("立即试玩验证")
+                }
+            }
+
+            // One-tap Retry CTA when an Agent request fails so mobile users don't have to retype
+            if (entry.isError && !entry.isRunning && !retryPrompt.isNullOrBlank()) {
+                FilledTonalButton(
+                    onClick = { onRetry(retryPrompt) },
+                    enabled = canRetry,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .testTag("agent_retry_button_${entry.id}")
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("一键重试上次指令")
                 }
             }
         }

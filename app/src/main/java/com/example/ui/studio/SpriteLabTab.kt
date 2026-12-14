@@ -5,8 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,10 +31,13 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +81,13 @@ import com.example.ui.components.parseHexColorSafe
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalStudioColors
 
+private enum class SpritePaintTool {
+    BRUSH,
+    FILL,
+    EYEDROPPER,
+    ERASER
+}
+
 private val spriteAiPresets = listOf(
     "戴墨镜的赛博朋克像素小猫",
     "发光的蓝紫色能量水晶",
@@ -98,7 +109,8 @@ fun SpriteLabTab(
     onShowMessage: () -> Unit
 ) {
     var spritePrompt by remember { mutableStateOf("") }
-    var selectedPaletteIndex by remember { mutableIntStateOf(0) } // -1 means eraser
+    var selectedPaletteIndex by remember { mutableIntStateOf(0) }
+    var paintTool by remember { mutableStateOf(SpritePaintTool.BRUSH) }
     var mirrorX by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -112,40 +124,68 @@ fun SpriteLabTab(
     var undoHistory by remember(activeSprite?.id) { mutableStateOf<List<List<String>>>(emptyList()) }
     var redoHistory by remember(activeSprite?.id) { mutableStateOf<List<List<String>>>(emptyList()) }
 
-    fun applyPixelEdit(
+    val latestSprite by rememberUpdatedState(activeSprite)
+    val latestPaletteIndex by rememberUpdatedState(selectedPaletteIndex)
+    val latestTool by rememberUpdatedState(paintTool)
+    val latestMirrorX by rememberUpdatedState(mirrorX)
+    val latestOnUpdateSprite by rememberUpdatedState(onUpdateSprite)
+
+    fun paintCellOnSprite(
         sprite: PixelSprite,
         cellX: Int,
         cellY: Int,
-        toggleOnSame: Boolean,
-        recordUndo: Boolean
-    ) {
+        ch: Char,
+        useMirrorX: Boolean
+    ): PixelSprite? {
         val gridSize = sprite.size.toInt().coerceIn(8, 24)
-        val safePaletteIdx = selectedPaletteIndex.coerceAtMost(sprite.palette.lastIndex)
-        val ch = if (safePaletteIdx < 0) '.' else ('A' + safePaletteIdx)
         val updatedRows = sprite.rows.toMutableList()
         while (updatedRows.size < gridSize) updatedRows.add(".".repeat(gridSize))
         val rowChars = updatedRows[cellY].padEnd(gridSize, '.').toCharArray()
-        val nextCh = if (toggleOnSame && rowChars[cellX] == ch) '.' else ch
         var changed = false
-        if (rowChars[cellX] != nextCh) {
-            rowChars[cellX] = nextCh
+        if (rowChars[cellX] != ch) {
+            rowChars[cellX] = ch
             changed = true
         }
-        if (mirrorX) {
+        if (useMirrorX) {
             val mx = (gridSize - 1) - cellX
-            if (mx in 0 until gridSize && rowChars[mx] != nextCh) {
-                rowChars[mx] = nextCh
+            if (mx in 0 until gridSize && rowChars[mx] != ch) {
+                rowChars[mx] = ch
                 changed = true
             }
         }
-        if (changed) {
-            if (recordUndo) {
-                undoHistory = (undoHistory + listOf(sprite.rows)).takeLast(25)
-                redoHistory = emptyList()
-            }
-            updatedRows[cellY] = String(rowChars)
-            onUpdateSprite(sprite.copy(rows = updatedRows))
+        if (!changed) return null
+        updatedRows[cellY] = String(rowChars)
+        return sprite.copy(rows = updatedRows)
+    }
+
+    fun floodFillSprite(
+        sprite: PixelSprite,
+        startX: Int,
+        startY: Int,
+        replacement: Char
+    ): PixelSprite? {
+        val gridSize = sprite.size.toInt().coerceIn(8, 24)
+        val grid = Array(gridSize) { r ->
+            sprite.rows.getOrNull(r).orEmpty().padEnd(gridSize, '.').take(gridSize).toCharArray()
         }
+        val target = grid[startY][startX]
+        if (target == replacement) return null
+        val queue = ArrayDeque<Pair<Int, Int>>()
+        queue.add(startX to startY)
+        val visited = HashSet<Int>()
+        while (queue.isNotEmpty()) {
+            val (x, y) = queue.removeFirst()
+            if (x !in 0 until gridSize || y !in 0 until gridSize) continue
+            val key = y * gridSize + x
+            if (!visited.add(key)) continue
+            if (grid[y][x] != target) continue
+            grid[y][x] = replacement
+            queue.add(x + 1 to y)
+            queue.add(x - 1 to y)
+            queue.add(x to y + 1)
+            queue.add(x to y - 1)
+        }
+        return sprite.copy(rows = grid.map { String(it) })
     }
 
     Column(
@@ -359,21 +399,49 @@ fun SpriteLabTab(
                         }
                     }
 
-                    // Mobile Painting Tools: Mirror X + Undo / Redo + Eraser
+                    // Mobile Painting Tools: Brush / Fill / Eyedropper / Eraser / Mirror X / Undo / Redo
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FilterChip(
-                            selected = selectedPaletteIndex == -1,
-                            onClick = { selectedPaletteIndex = -1 },
+                            selected = paintTool == SpritePaintTool.BRUSH,
+                            onClick = { paintTool = SpritePaintTool.BRUSH },
                             leadingIcon = {
-                                Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Brush, contentDescription = null, modifier = Modifier.size(15.dp))
                             },
-                            label = { Text("擦除") }
+                            label = { Text("画笔", style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.testTag("sprite_tool_brush")
+                        )
+                        FilterChip(
+                            selected = paintTool == SpritePaintTool.FILL,
+                            onClick = { paintTool = SpritePaintTool.FILL },
+                            leadingIcon = {
+                                Icon(Icons.Default.FormatColorFill, contentDescription = null, modifier = Modifier.size(15.dp))
+                            },
+                            label = { Text("填充", style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.testTag("sprite_tool_fill")
+                        )
+                        FilterChip(
+                            selected = paintTool == SpritePaintTool.EYEDROPPER,
+                            onClick = { paintTool = SpritePaintTool.EYEDROPPER },
+                            leadingIcon = {
+                                Icon(Icons.Default.Colorize, contentDescription = null, modifier = Modifier.size(15.dp))
+                            },
+                            label = { Text("吸色", style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.testTag("sprite_tool_eyedropper")
+                        )
+                        FilterChip(
+                            selected = paintTool == SpritePaintTool.ERASER,
+                            onClick = { paintTool = SpritePaintTool.ERASER },
+                            leadingIcon = {
+                                Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(15.dp))
+                            },
+                            label = { Text("擦除", style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.testTag("sprite_tool_eraser")
                         )
                         FilterChip(
                             selected = mirrorX,
@@ -382,9 +450,9 @@ fun SpriteLabTab(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             },
                             leadingIcon = {
-                                Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(15.dp))
                             },
-                            label = { Text("左右对称") },
+                            label = { Text("对称", style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.testTag("sprite_mirror_x_toggle")
                         )
                         IconButton(
@@ -421,7 +489,7 @@ fun SpriteLabTab(
                     ) {
                         activeSprite.palette.forEachIndexed { index, hex ->
                             val color = parseHexColorSafe(hex)
-                            val isSelected = selectedPaletteIndex == index
+                            val isSelected = selectedPaletteIndex == index && paintTool != SpritePaintTool.ERASER
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
@@ -432,48 +500,126 @@ fun SpriteLabTab(
                                         color = if (isSelected) MaterialTheme.colorScheme.primary else studioColors.borderSubtle,
                                         shape = CircleShape
                                     )
-                                    .clickable { selectedPaletteIndex = index }
+                                    .clickable {
+                                        selectedPaletteIndex = index
+                                        if (paintTool == SpritePaintTool.ERASER || paintTool == SpritePaintTool.EYEDROPPER) {
+                                            paintTool = SpritePaintTool.BRUSH
+                                        }
+                                    }
                             )
                         }
                     }
 
-                    // Interactive 16x16 Continuous Drag & Tap Pixel Grid
+                    // Interactive 16x16 Continuous Finger-Painting Canvas (never cancels mid-stroke!)
                     val gridSize = activeSprite.size.toInt().coerceIn(8, 24)
                     val paletteColors = activeSprite.palette.map { parseHexColorSafe(it) }
 
                     Box(
                         modifier = Modifier
-                            .widthIn(max = 300.dp)
+                            .widthIn(max = 310.dp)
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .border(1.dp, studioColors.borderSubtle, RoundedCornerShape(10.dp))
-                            .pointerInput(activeSprite, selectedPaletteIndex, mirrorX) {
-                                detectTapGestures { offset ->
-                                    val cellX = ((offset.x / size.width) * gridSize).toInt().coerceIn(0, gridSize - 1)
-                                    val cellY = ((offset.y / size.height) * gridSize).toInt().coerceIn(0, gridSize - 1)
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    applyPixelEdit(activeSprite, cellX, cellY, toggleOnSame = true, recordUndo = true)
-                                }
-                            }
-                            .pointerInput(activeSprite, selectedPaletteIndex, mirrorX) {
-                                var strokeRecorded = false
-                                detectDragGestures(
-                                    onDragStart = { start ->
-                                        strokeRecorded = false
-                                        val cellX = ((start.x / size.width) * gridSize).toInt().coerceIn(0, gridSize - 1)
-                                        val cellY = ((start.y / size.height) * gridSize).toInt().coerceIn(0, gridSize - 1)
-                                        applyPixelEdit(activeSprite, cellX, cellY, toggleOnSame = false, recordUndo = true)
-                                        strokeRecorded = true
-                                    },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        val cellX = ((change.position.x / size.width) * gridSize).toInt().coerceIn(0, gridSize - 1)
-                                        val cellY = ((change.position.y / size.height) * gridSize).toInt().coerceIn(0, gridSize - 1)
-                                        applyPixelEdit(activeSprite, cellX, cellY, toggleOnSame = false, recordUndo = !strokeRecorded)
-                                        strokeRecorded = true
+                            .pointerInput(activeSprite.id) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    val startSprite = latestSprite ?: return@awaitEachGesture
+                                    val gSize = startSprite.size.toInt().coerceIn(8, 24)
+                                    val wPx = size.width.toFloat()
+                                    val hPx = size.height.toFloat()
+                                    if (wPx <= 0f || hPx <= 0f) return@awaitEachGesture
+
+                                    fun posToCell(pos: Offset): Pair<Int, Int> {
+                                        val cx = ((pos.x / wPx) * gSize).toInt().coerceIn(0, gSize - 1)
+                                        val cy = ((pos.y / hPx) * gSize).toInt().coerceIn(0, gSize - 1)
+                                        return cx to cy
                                     }
-                                )
+
+                                    val tool = latestTool
+                                    val (startX, startY) = posToCell(down.position)
+
+                                    if (tool == SpritePaintTool.EYEDROPPER) {
+                                        val pickedCh = startSprite.rows.getOrNull(startY)?.getOrNull(startX) ?: '.'
+                                        if (pickedCh in 'A'..'Z') {
+                                            val idx = (pickedCh - 'A').coerceIn(0, startSprite.palette.lastIndex.coerceAtLeast(0))
+                                            selectedPaletteIndex = idx
+                                            paintTool = SpritePaintTool.BRUSH
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        } else {
+                                            paintTool = SpritePaintTool.ERASER
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        return@awaitEachGesture
+                                    }
+
+                                    val safeIdx = latestPaletteIndex.coerceIn(0, startSprite.palette.lastIndex.coerceAtLeast(0))
+                                    val drawChar = if (tool == SpritePaintTool.ERASER) '.' else ('A' + safeIdx)
+
+                                    if (tool == SpritePaintTool.FILL) {
+                                        val filled = floodFillSprite(startSprite, startX, startY, drawChar)
+                                        if (filled != null) {
+                                            undoHistory = (undoHistory + listOf(startSprite.rows)).takeLast(25)
+                                            redoHistory = emptyList()
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestOnUpdateSprite(filled)
+                                        }
+                                        return@awaitEachGesture
+                                    }
+
+                                    // Brush / Eraser continuous stroke
+                                    var working = startSprite
+                                    var undoRecorded = false
+                                    val existingAtStart = working.rows.getOrNull(startY)?.getOrNull(startX) ?: '.'
+                                    var draggedToAnotherCell = false
+                                    var lastCell = startX to startY
+
+                                    // Paint first cell immediately unless tapping same color (wait to see if user drags or releases)
+                                    if (existingAtStart != drawChar) {
+                                        val next = paintCellOnSprite(working, startX, startY, drawChar, latestMirrorX)
+                                        if (next != null) {
+                                            undoHistory = (undoHistory + listOf(working.rows)).takeLast(25)
+                                            redoHistory = emptyList()
+                                            undoRecorded = true
+                                            working = next
+                                            latestOnUpdateSprite(working)
+                                        }
+                                    }
+
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null || !change.pressed) break
+                                        change.consume()
+                                        val cell = posToCell(change.position)
+                                        if (cell != lastCell) {
+                                            draggedToAnotherCell = true
+                                            lastCell = cell
+                                            val next = paintCellOnSprite(working, cell.first, cell.second, drawChar, latestMirrorX)
+                                            if (next != null) {
+                                                if (!undoRecorded) {
+                                                    undoHistory = (undoHistory + listOf(working.rows)).takeLast(25)
+                                                    redoHistory = emptyList()
+                                                    undoRecorded = true
+                                                }
+                                                working = next
+                                                latestOnUpdateSprite(working)
+                                            }
+                                        }
+                                    }
+
+                                    // Single tap on an already-painted same-color pixel toggles it transparent for quick touch fixes
+                                    if (!draggedToAnotherCell && !undoRecorded && existingAtStart == drawChar && drawChar != '.') {
+                                        val toggled = paintCellOnSprite(working, startX, startY, '.', latestMirrorX)
+                                        if (toggled != null) {
+                                            undoHistory = (undoHistory + listOf(working.rows)).takeLast(25)
+                                            redoHistory = emptyList()
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestOnUpdateSprite(toggled)
+                                        }
+                                    }
+                                }
                             }
                             .testTag("sprite_pixel_canvas")
                     ) {
