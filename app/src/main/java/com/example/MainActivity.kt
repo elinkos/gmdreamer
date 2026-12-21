@@ -36,6 +36,7 @@ import com.example.platform.firebase.FirestoreProjectRepository
 import com.example.platform.firebase.attemptAutoSignIn
 import com.example.platform.firebase.authStateFlow
 import com.example.platform.firebase.configureAppCheck
+import com.example.platform.firebase.getFirebaseAuthOrNull
 import com.example.platform.firebase.signOutUser
 import com.example.platform.local.GUEST_USER_ID
 import com.example.platform.local.LocalProjectRepository
@@ -55,6 +56,7 @@ import com.example.ui.theme.PocketForgeTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -97,8 +99,10 @@ fun PocketForgeRoot() {
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val localRepo = remember(context) { LocalProjectRepository(context.applicationContext) }
 
-    val auth = remember { Firebase.auth }
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val auth = remember(context) { getFirebaseAuthOrNull(context) }
+    val currentUser by remember(auth) {
+        auth?.authStateFlow() ?: flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = auth?.currentUser)
 
     // Non-blocking silent sign-in attempt on startup for returning Google users
     LaunchedEffect(Unit) {
