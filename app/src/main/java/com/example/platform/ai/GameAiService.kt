@@ -421,6 +421,11 @@ Only include fields needed for the selected `tool`.
     ): Result<AgentRunResult> {
         return try {
             val activeChannel = activeChannelProvider()
+            if (!activeChannel.isConfigured) {
+                return Result.failure(
+                    IllegalStateException("尚未配置 AI 渠道，请先点击「AI 渠道」选择 DeepSeek / OpenAI / Claude / Gemini 或自定义中转并填写 API Key。")
+                )
+            }
             val activeSkills = activeSkillsProvider()
             val skillsPromptSection = GameSkillCodec.buildActiveSkillsPromptSection(activeSkills)
             val useExternalChannel = activeChannel.protocol != AiProtocol.FIREBASE_GEMINI
@@ -780,6 +785,11 @@ $prompt
 
         return try {
             val activeChannel = activeChannelProvider()
+            if (!activeChannel.isConfigured) {
+                return Result.failure(
+                    IllegalStateException("尚未配置 AI 渠道，请先在「AI 渠道」中选择服务商并填写 API Key。")
+                )
+            }
             val activeSkills = activeSkillsProvider()
             val pixelSkillBonus = if (activeSkills.any { it.id == BuiltInGameSkills.ID_PIXEL_SHADER }) {
                 "\nExtra style guideline: emphasize a bold readable silhouette, dark outline contrast, and crisp 1-2 pixel specular highlights."

@@ -22,11 +22,11 @@ class AiChannelPreferences(private val context: Context) {
 
     val channelState: Flow<AiChannelState> = context.aiChannelDataStore.data.map { prefs ->
         val custom = AiChannelCodec.decodeChannels(prefs[channelsJsonKey])
-        val savedId = prefs[activeIdKey] ?: AiChannelProfile.BUILTIN_FIREBASE_ID
-        val validActiveId = if (savedId == AiChannelProfile.BUILTIN_FIREBASE_ID || custom.any { it.id == savedId }) {
+        val savedId = prefs[activeIdKey].orEmpty()
+        val validActiveId = if (custom.any { it.id == savedId }) {
             savedId
         } else {
-            AiChannelProfile.BUILTIN_FIREBASE_ID
+            custom.firstOrNull()?.id.orEmpty()
         }
         AiChannelState(
             activeChannelId = validActiveId,
@@ -70,7 +70,7 @@ class AiChannelPreferences(private val context: Context) {
                 .filterNot { it.id == channelId }
             prefs[channelsJsonKey] = AiChannelCodec.encodeChannels(updated)
             if (prefs[activeIdKey] == channelId) {
-                prefs[activeIdKey] = AiChannelProfile.BUILTIN_FIREBASE_ID
+                prefs[activeIdKey] = updated.firstOrNull()?.id.orEmpty()
             }
         }
     }

@@ -121,7 +121,7 @@ fun AiChannelSettingsSheet(
                         )
                     }
                     Text(
-                        text = "自由切换内置免密 Gemini 或 DeepSeek / OpenAI / Claude / OpenRouter / 硅基流动 / 通义千问 / 智谱 / Kimi / 中转站。",
+                        text = "由你自由选择并配置 DeepSeek / OpenAI / Claude / OpenRouter / 硅基流动 / 通义千问 / 智谱 / Kimi / Gemini 直连或任意中转站。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -160,6 +160,24 @@ fun AiChannelSettingsSheet(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+
+            if (channelState.allChannels.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, studioColors.borderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "尚未配置任何 AI 渠道。请在下方选择一个服务商预设或自定义中转，填入你的 API Key 与模型即可使用。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        )
+                    }
+                }
             }
 
             items(channelState.allChannels, key = { it.id }) { channel ->

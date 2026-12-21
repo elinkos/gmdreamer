@@ -32,19 +32,13 @@ import com.example.platform.ai.ExternalAiClient
 import com.example.platform.ai.FirebaseGameAiService
 import com.example.platform.ai.GameSkillState
 import com.example.platform.export.AndroidExporter
-import com.example.platform.firebase.FirestoreProjectRepository
-import com.example.platform.firebase.attemptAutoSignIn
-import com.example.platform.firebase.authStateFlow
 import com.example.platform.firebase.configureAppCheck
-import com.example.platform.firebase.getFirebaseAuthOrNull
-import com.example.platform.firebase.signOutUser
 import com.example.platform.local.GUEST_USER_ID
 import com.example.platform.local.LocalProjectRepository
 import com.example.platform.preferences.AiChannelPreferences
 import com.example.platform.preferences.GameSkillPreferences
 import com.example.platform.preferences.StudioThemeMode
 import com.example.platform.preferences.ThemePreferences
-import com.example.ui.auth.AuthScreen
 import com.example.ui.components.AiChannelSettingsSheet
 import com.example.ui.components.ExportProjectSheet
 import com.example.ui.components.GameSkillsSheet
@@ -53,10 +47,6 @@ import com.example.ui.hub.ProjectsHubScreen
 import com.example.ui.studio.StudioViewModel
 import com.example.ui.studio.StudioWorkspaceScreen
 import com.example.ui.theme.PocketForgeTheme
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -94,86 +84,30 @@ fun PocketForgeRoot() {
     var showThemePicker by remember { mutableStateOf(false) }
     var showAiChannelSheet by remember { mutableStateOf(false) }
     var showGameSkillsSheet by remember { mutableStateOf(false) }
-    var showAuthScreen by remember { mutableStateOf(false) }
 
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val localRepo = remember(context) { LocalProjectRepository(context.applicationContext) }
 
-    val auth = remember(context) { getFirebaseAuthOrNull(context) }
-    val currentUser by remember(auth) {
-        auth?.authStateFlow() ?: flowOf(null)
-    }.collectAsStateWithLifecycle(initialValue = auth?.currentUser)
-
-    // Non-blocking silent sign-in attempt on startup for returning Google users
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {},
-            onUnauthenticated = {},
-            scope = scope
-        )
-    }
-
-    // Automatically migrate any user-created/edited local guest projects once signed in
-    LaunchedEffect(currentUser?.uid) {
-        val uid = currentUser?.uid ?: return@LaunchedEffect
-        showAuthScreen = false
-        val pending = localRepo.getCustomProjectsForMigration()
-        if (pending.isNotEmpty()) {
-            val dbId = context.applicationContext.getString(R.string.firestore_database_id)
-            val cloudRepo = FirestoreProjectRepository(FirebaseFirestore.getInstance(dbId))
-            val migratedIds = mutableSetOf<String>()
-            for (proj in pending) {
-                val res = cloudRepo.createProject(proj.copy(id = "", userId = uid))
-                if (res.isSuccess) {
-                    migratedIds.add(proj.id)
-                }
-            }
-            if (migratedIds.isNotEmpty()) {
-                localRepo.removeMigratedProjects(migratedIds)
-                Toast.makeText(
-                    context,
-                    "已将 ${migratedIds.size} 个本地项目同步到你的云端账号",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }
-
     PocketForgeTheme(themeMode = currentTheme) {
-        val user = currentUser
-        if (showAuthScreen && user == null) {
-            AuthScreen(
+        key(GUEST_USER_ID) {
+            StudioApp(
+                currentUserId = GUEST_USER_ID,
+                isGuestMode = true,
+                userEmail = null,
+                localRepo = localRepo,
+                aiChannelPrefs = aiChannelPrefs,
+                gameSkillPrefs = gameSkillPrefs,
+                externalAiClient = externalAiClient,
+                activeAiChannel = aiChannelState.activeChannel,
+                gameSkillState = gameSkillState,
                 currentTheme = currentTheme,
                 onOpenThemePicker = { showThemePicker = true },
-                onAuthSuccess = { showAuthScreen = false },
-                onContinueWithoutLogin = { showAuthScreen = false }
+                onOpenAiChannelSettings = { showAiChannelSheet = true },
+                onOpenGameSkills = { showGameSkillsSheet = true },
+                onToggleGameSkill = { skillId ->
+                    scope.launch { gameSkillPrefs.toggleSkill(skillId) }
+                },
+                onOpenSignIn = {}
             )
-        } else {
-            val effectiveUid = user?.uid ?: GUEST_USER_ID
-            val isGuestMode = user == null
-            key(effectiveUid) {
-                StudioApp(
-                    currentUserId = effectiveUid,
-                    isGuestMode = isGuestMode,
-                    userEmail = user?.email,
-                    localRepo = localRepo,
-                    aiChannelPrefs = aiChannelPrefs,
-                    gameSkillPrefs = gameSkillPrefs,
-                    externalAiClient = externalAiClient,
-                    activeAiChannel = aiChannelState.activeChannel,
-                    gameSkillState = gameSkillState,
-                    currentTheme = currentTheme,
-                    onOpenThemePicker = { showThemePicker = true },
-                    onOpenAiChannelSettings = { showAiChannelSheet = true },
-                    onOpenGameSkills = { showGameSkillsSheet = true },
-                    onToggleGameSkill = { skillId ->
-                        scope.launch { gameSkillPrefs.toggleSkill(skillId) }
-                    },
-                    onOpenSignIn = { showAuthScreen = true }
-                )
-            }
         }
 
         if (showThemePicker) {
@@ -274,12 +208,7 @@ private fun StudioApp(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val repo = if (isGuestMode) {
-                    localRepo
-                } else {
-                    val dbId = app.getString(R.string.firestore_database_id)
-                    FirestoreProjectRepository(FirebaseFirestore.getInstance(dbId))
-                }
+                val repo = localRepo
                 StudioViewModel(
                     repository = repo,
                     aiService = FirebaseGameAiService(
@@ -363,9 +292,7 @@ private fun StudioApp(
             onOpenGameSkills = onOpenGameSkills,
             onToggleGameSkill = onToggleGameSkill,
             onOpenSignIn = onOpenSignIn,
-            onSignOut = {
-                signOutUser(credentialManager, scope)
-            },
+            onSignOut = {},
             onCreateWithAi = studioViewModel::createGameWithAi,
             onCreateFromTemplate = { factory ->
                 studioViewModel.createFromTemplate(factory, openOnPlay = false)

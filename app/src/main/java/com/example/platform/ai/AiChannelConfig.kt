@@ -150,11 +150,14 @@ data class AiChannelProfile(
     val modelName: String = "",
     val isBuiltIn: Boolean = false
 ) {
+    val isConfigured: Boolean
+        get() = id != UNCONFIGURED_ID && protocol != AiProtocol.FIREBASE_GEMINI && baseUrl.isNotBlank() && modelName.isNotBlank()
+
     val shortStatusText: String
-        get() = if (isBuiltIn) {
-            "内置免密"
-        } else {
-            modelName.ifBlank { protocol.shortBadge }
+        get() = when {
+            !isConfigured -> "点击配置"
+            isBuiltIn -> "内置免密"
+            else -> modelName.ifBlank { protocol.shortBadge }
         }
 
     val maskedApiKey: String
@@ -167,6 +170,17 @@ data class AiChannelProfile(
 
     companion object {
         const val BUILTIN_FIREBASE_ID = "builtin_firebase_gemini"
+        const val UNCONFIGURED_ID = "unconfigured_ai_channel"
+
+        val Unconfigured = AiChannelProfile(
+            id = UNCONFIGURED_ID,
+            name = "未选择 AI 渠道",
+            protocol = AiProtocol.OPENAI_COMPATIBLE,
+            baseUrl = "",
+            apiKey = "",
+            modelName = "",
+            isBuiltIn = false
+        )
 
         val BuiltInFirebase = AiChannelProfile(
             id = BUILTIN_FIREBASE_ID,
@@ -181,14 +195,16 @@ data class AiChannelProfile(
 }
 
 data class AiChannelState(
-    val activeChannelId: String = AiChannelProfile.BUILTIN_FIREBASE_ID,
+    val activeChannelId: String = "",
     val customChannels: List<AiChannelProfile> = emptyList()
 ) {
     val allChannels: List<AiChannelProfile>
-        get() = listOf(AiChannelProfile.BuiltInFirebase) + customChannels
+        get() = customChannels
 
     val activeChannel: AiChannelProfile
-        get() = allChannels.firstOrNull { it.id == activeChannelId } ?: AiChannelProfile.BuiltInFirebase
+        get() = customChannels.firstOrNull { it.id == activeChannelId }
+            ?: customChannels.firstOrNull()
+            ?: AiChannelProfile.Unconfigured
 }
 
 data class AiChannelTestResult(

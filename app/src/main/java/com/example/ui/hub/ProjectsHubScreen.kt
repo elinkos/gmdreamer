@@ -141,7 +141,7 @@ fun ProjectsHubScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = if (isGuestMode) "本地免登录模式 · 保存在本机" else (userEmail ?: "云端已同步"),
+                                text = "本地存储 · 无需登录 · 自主选择 AI 渠道",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -156,35 +156,6 @@ fun ProjectsHubScreen(
                                 currentTheme = currentTheme,
                                 onClick = onOpenThemePicker
                             )
-                            if (isGuestMode) {
-                                FilledTonalButton(
-                                    onClick = onOpenSignIn,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("hub_sign_in_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Login,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("登录同步", maxLines = 1)
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = onSignOut,
-                                    modifier = Modifier.testTag("sign_out_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                                        contentDescription = "退出登录",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
                         }
                     }
                 }
