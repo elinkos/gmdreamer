@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -112,6 +113,7 @@ fun SceneEditorTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -330,7 +332,7 @@ private fun SceneViewportAndInspector(
                                 },
                                 label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                                 modifier = Modifier
-                                    .height(28.dp)
+                                    .height(36.dp)
                                     .testTag("viewport_zoom_${label.replace('.', '_')}")
                             )
                         }
@@ -339,7 +341,7 @@ private fun SceneViewportAndInspector(
                             onClick = { snapToGrid = !snapToGrid },
                             label = { Text(if (snapToGrid) "吸附:开" else "吸附:关", style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier
-                                .height(28.dp)
+                                .height(36.dp)
                                 .testTag("viewport_snap_toggle")
                         )
                         IconButton(
@@ -352,7 +354,7 @@ private fun SceneViewportAndInspector(
                             },
                             enabled = sceneUndoStack.isNotEmpty(),
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(40.dp)
                                 .testTag("scene_undo_button")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销场景操作", tint = Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
@@ -367,7 +369,7 @@ private fun SceneViewportAndInspector(
                             },
                             enabled = sceneRedoStack.isNotEmpty(),
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(40.dp)
                                 .testTag("scene_redo_button")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "重做场景操作", tint = Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))

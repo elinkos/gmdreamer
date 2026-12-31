@@ -450,7 +450,7 @@ fun CodeLiteTab(
                                 )
                             },
                             modifier = Modifier
-                                .height(32.dp)
+                                .height(36.dp)
                                 .testTag("code_file_tab_${slot.name.lowercase()}")
                         )
                     }
@@ -471,7 +471,7 @@ fun CodeLiteTab(
                                     )
                                 },
                                 modifier = Modifier
-                                    .height(32.dp)
+                                    .height(36.dp)
                                     .testTag("code_lua_module_$modKey")
                             )
                         }
@@ -485,7 +485,7 @@ fun CodeLiteTab(
                                 Text("新建 .lua", style = MaterialTheme.typography.labelSmall)
                             },
                             modifier = Modifier
-                                .height(32.dp)
+                                .height(36.dp)
                                 .testTag("code_add_lua_module_button")
                         )
                     }

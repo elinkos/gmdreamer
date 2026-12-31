@@ -133,7 +133,8 @@ fun PlayTab(
     onRestart: () -> Unit,
     onLog: (String, String) -> Unit,
     onAskAiToFixError: (String) -> Unit,
-    onParamChange: (String, Double) -> Unit = { _, _ -> }
+    onParamChange: (String, Double) -> Unit = { _, _ -> },
+    onFullscreenChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val studioColors = LocalStudioColors.current
@@ -141,6 +142,9 @@ fun PlayTab(
     var showGamepad by remember { mutableStateOf(true) }
     var useAnalogJoystick by remember { mutableStateOf(true) }
     var isFullscreen by remember { mutableStateOf(false) }
+    LaunchedEffect(isFullscreen) {
+        onFullscreenChange(isFullscreen)
+    }
     var showDebugTools by remember { mutableStateOf(false) }
     var showLiveParams by remember { mutableStateOf(false) }
     var showConsole by remember { mutableStateOf(false) }
@@ -791,7 +795,7 @@ private fun LiveRuntimeDebuggerPanel(snapshot: RuntimeDebugSnapshot?) {
                                 Text(
                                     text = "self.${v.key}=${v.value}",
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = studioColors.editorText,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
@@ -809,7 +813,7 @@ private fun LiveRuntimeDebuggerPanel(snapshot: RuntimeDebugSnapshot?) {
                         Text(
                             text = "GO /${n.name}  pos=(${n.x}, ${n.y})",
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = studioColors.editorGutter,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1020,7 +1024,7 @@ private fun PlayLiveParamsPanel(
                     valueRange = param.min.toFloat()..(param.min + range).toFloat(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(32.dp)
+                        .height(40.dp)
                         .testTag("play_live_param_${param.key}")
                 )
             }

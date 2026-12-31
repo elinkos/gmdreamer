@@ -26,9 +26,13 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -103,10 +107,13 @@ fun StudioWorkspaceScreen(
     onRedoCode: () -> Unit,
     onSaveCode: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
-
     var showEditMetaDialog by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var isPlayFullscreen by remember { mutableStateOf(false) }
     var activeCodeFileSlot by remember(project.id) { mutableStateOf(CodeFileSlot.MAIN_SCRIPT) }
+    val hideChromeForFullscreen = isPlayFullscreen && workspaceState.activeTab == StudioTab.PLAY
+
+    BackHandler(enabled = !hideChromeForFullscreen, onBack = onBack)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 680.dp
@@ -114,66 +121,139 @@ fun StudioWorkspaceScreen(
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("workspace_back_button")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回项目列表")
-                        }
-                    },
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
+                if (!hideChromeForFullscreen) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        navigationIcon = {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("workspace_back_button")
                             ) {
-                                Text(
-                                    text = project.resolvedEngineType.shortBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回项目列表")
+                            }
+                        },
+                        title = {
+                            Surface(
+                                onClick = { showEditMetaDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = androidx.compose.ui.graphics.Color.Transparent
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(end = 4.dp, top = 4.dp, bottom = 4.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = project.resolvedEngineType.shortBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = project.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = onOpenAiChannelSettings,
+                                modifier = Modifier.testTag("workspace_ai_channel_button")
+                            ) {
+                                Icon(
+                                    Icons.Default.Hub,
+                                    contentDescription = "AI 渠道与模型配置",
+                                    tint = if (activeAiChannel.isConfigured) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = project.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            IconButton(onClick = { showEditMetaDialog = true }) {
-                                Icon(Icons.Default.Edit, contentDescription = "修改游戏名称与屏幕方向")
+                            if (useRail) {
+                                IconButton(
+                                    onClick = onOpenThemePicker,
+                                    modifier = Modifier.testTag("workspace_theme_button")
+                                ) {
+                                    Icon(Icons.Default.Palette, contentDescription = "切换主题")
+                                }
+                                IconButton(
+                                    onClick = onOpenExport,
+                                    modifier = Modifier.testTag("workspace_export_button")
+                                ) {
+                                    Icon(Icons.Default.FolderZip, contentDescription = "导出工程包", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            } else {
+                                Box {
+                                    IconButton(
+                                        onClick = { showOverflowMenu = true },
+                                        modifier = Modifier.testTag("workspace_more_button")
+                                    ) {
+                                        Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                                    }
+                                    DropdownMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("编辑名称与方向") },
+                                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                showEditMetaDialog = true
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("AI 技能与提示词") },
+                                            leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                onOpenGameSkills()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("切换主题") },
+                                            leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                onOpenThemePicker()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("导出工程包") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.FolderZip,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                onOpenExport()
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = onOpenAiChannelSettings,
-                            modifier = Modifier.testTag("workspace_ai_channel_button")
-                        ) {
-                            Icon(Icons.Default.Hub, contentDescription = "AI 渠道与模型配置")
-                        }
-                        IconButton(onClick = onOpenThemePicker, modifier = Modifier.testTag("workspace_theme_button")) {
-                            Icon(Icons.Default.Palette, contentDescription = "切换主题")
-                        }
-                        IconButton(onClick = onOpenExport, modifier = Modifier.testTag("workspace_export_button")) {
-                            Icon(Icons.Default.FolderZip, contentDescription = "导出工程包", tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                )
+                    )
+                }
             },
             bottomBar = {
-                if (!useRail) {
+                if (!useRail && !hideChromeForFullscreen) {
                     NavigationBar(
                         windowInsets = WindowInsets.navigationBars,
                         containerColor = MaterialTheme.colorScheme.surface
@@ -181,7 +261,10 @@ fun StudioWorkspaceScreen(
                         StudioTab.entries.forEach { tab ->
                             NavigationBarItem(
                                 selected = workspaceState.activeTab == tab,
-                                onClick = { onSelectTab(tab) },
+                                onClick = {
+                                    if (tab != StudioTab.PLAY) isPlayFullscreen = false
+                                    onSelectTab(tab)
+                                },
                                 icon = { Icon(tabIcon(tab), contentDescription = tab.labelZh) },
                                 label = { Text(tab.labelZh, maxLines = 1) },
                                 modifier = Modifier.testTag("tab_${tab.name.lowercase()}")
@@ -274,7 +357,8 @@ fun StudioWorkspaceScreen(
                                 onRestart = onRestartRuntime,
                                 onLog = onRuntimeLog,
                                 onAskAiToFixError = onFixRuntimeErrorWithAi,
-                                onParamChange = onParamChange
+                                onParamChange = onParamChange,
+                                onFullscreenChange = { isPlayFullscreen = it }
                             )
                             StudioTab.SPRITE_LAB -> SpriteLabTab(
                                 project = project,
