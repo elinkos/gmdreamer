@@ -53,6 +53,12 @@ object BuiltInGameSkills {
     const val ID_LEVEL_DESIGN = "skill_level_design"
     const val ID_PIXEL_SHADER = "skill_pixel_shader"
     const val ID_DEFOLD_ARCH = "skill_defold_arch"
+    const val ID_AUDIO_SFX = "skill_audio_sfx"
+    const val ID_RPG_DIALOGUE = "skill_rpg_dialogue"
+    const val ID_TOWER_DEFENSE = "skill_tower_defense"
+    const val ID_MATCH_PUZZLE = "skill_match_puzzle"
+    const val ID_ENDLESS_RUNNER = "skill_endless_runner"
+    const val ID_PERFORMANCE_OPT = "skill_performance_opt"
 
     val defaultEnabledIds: Set<String> = setOf(ID_GAME_JUICE, ID_MOBILE_UI)
 
@@ -178,6 +184,94 @@ object BuiltInGameSkills {
   3. **Persistent Save/Load**: Persist best score, unlocked stages, or upgrades using `local path = sys.get_save_file("pocketforge_game", "save")`, `local data = sys.load(path)`, and `sys.save(path, { best = self.best })`.
   4. **Mandatory Verification**: Always run `verify_code` after writing `.script` or `.lua` modules to confirm zero missing `require` targets or syntax issues.
             """.trimIndent()
+        ),
+        GameSkill(
+            id = ID_AUDIO_SFX,
+            name = "音效反馈与节奏氛围",
+            shortLabel = "音效氛围",
+            summary = "跳跃/命中/拾取/胜利/失败音效绑定、防爆音节流与静音开关",
+            category = GameSkillCategory.FEEL,
+            isBuiltIn = true,
+            promptInstructions = """
+- Wire clean **Audio & SFX Feedback**:
+  1. **Event-Mapped Sounds**: Trigger distinct sounds on key events (`sound.play("#jump")`, `"#hit"`, `"#coin"`, `"#explode"`, `"#win"`, `"#gameover"`) so every player action has audible confirmation.
+  2. **Throttle Rapid Hits**: Track last-played timestamps (`self.sfx_cd[name]`) and skip re-triggering the same SFX within `0.06s` to avoid harsh distortion during multi-hit bursts.
+  3. **Mute Toggle**: Keep a `self.muted` flag tied to a compact top-right HUD button via `gui.pick_node` so mobile players can quickly mute/unmute during play.
+            """.trimIndent()
+        ),
+        GameSkill(
+            id = ID_RPG_DIALOGUE,
+            name = "剧情对话与分支选择",
+            shortLabel = "剧情分支",
+            summary = "打字机对话框、角色名牌、2-3 个可点击分支选项与任务旗标表",
+            category = GameSkillCategory.GAMEPLAY,
+            isBuiltIn = true,
+            promptInstructions = """
+- Implement **Branching Dialogue & Narrative State**:
+  1. **Data-Driven Dialogue Graph**: Store nodes in a Lua table (`id`, `speaker`, `text`, `choices = { { label, next, flag } }`) — ideally extracted via `write_lua_module` for clean iteration.
+  2. **Typewriter Presentation**: Render a bottom-anchored `gui.new_box_node` panel with speaker name and progressive character reveal (`string.sub` / UTF-8-safe step); tapping while typing completes the line instantly.
+  3. **Tappable Choices & Flags**: Display 2–3 large `gui.new_box_node` choice buttons selected with `gui.pick_node`; track story decisions in `self.flags` to unlock endings or alternate lines.
+            """.trimIndent()
+        ),
+        GameSkill(
+            id = ID_TOWER_DEFENSE,
+            name = "塔防与波次策略",
+            shortLabel = "塔防策略",
+            summary = "路径寻路、点击建塔/升级、经济循环、射程索敌与波次递增",
+            category = GameSkillCategory.GAMEPLAY,
+            isBuiltIn = true,
+            promptInstructions = """
+- Implement **Tower Defense & Economy Loop**:
+  1. **Waypoint Pathing**: Define ordered path points (`self.waypoints`) and advance enemies smoothly between segments toward the base, deducting lives on leak.
+  2. **Tap-to-Build Slots**: Provide visible build pads; tapping an empty pad places a tower if `self.gold >= cost` (or shows compact turret type picker), and tapping an existing tower upgrades range/damage.
+  3. **Smart Targeting & Range**: Target the enemy furthest along the path within squared radius (`dx*dx + dy*dy <= range*range`) and display a brief firing line/projectile impact.
+  4. **Wave Escalation**: Between waves offer an early-call bonus button for risk-reward pacing; show Wave, Gold, and Base HP cleanly at top.
+            """.trimIndent()
+        ),
+        GameSkill(
+            id = ID_MATCH_PUZZLE,
+            name = "消除与益智解谜",
+            shortLabel = "消除益智",
+            summary = "棋盘矩阵、点按/滑屏交换、三连检测、重力补位与连消倍率",
+            category = GameSkillCategory.GAMEPLAY,
+            isBuiltIn = true,
+            promptInstructions = """
+- Implement **Match-3 / Grid Puzzle Mechanics**:
+  1. **Clear Grid State**: Maintain a 2D board table (`board[row][col]`) with centered coordinates derived from `sys.get_config_int("display.width", 360)`.
+  2. **Tap & Swipe Swap**: Allow both tapping two adjacent cells AND dragging across a cell boundary (`touch` press + move > 20px). If the swap creates no match, animate back cleanly.
+  3. **Match Detection & Cascade**: Scan horizontal and vertical runs of 3+, clear matched cells with pop scale/score bonus, collapse columns downward, refill from top, and chain combo multiplier (`x1`, `x2`, `x3`...).
+  4. **Moves / Goal Loop**: Track remaining moves and target score; show clear win/retry summary overlay with instant restart.
+            """.trimIndent()
+        ),
+        GameSkill(
+            id = ID_ENDLESS_RUNNER,
+            name = "无尽跑酷与节奏躲避",
+            shortLabel = "无尽跑酷",
+            summary = "多轨道切换/滑屏跳跃、必可通行障碍生成、加速曲线与护盾磁铁道具",
+            category = GameSkillCategory.GAMEPLAY,
+            isBuiltIn = true,
+            promptInstructions = """
+- Implement **Endless Runner / Lane Dodger**:
+  1. **Responsive Lane / Jump Controls**: Support left/right swipe & D-pad for instant lane switching (or tap-to-jump / swipe-down fast-fall) with crisp interpolation.
+  2. **Fair Procedural Spawning**: Never spawn an impassable full-width wall of hazards; always guarantee at least one open lane or clear jump window scaled to current scroll speed.
+  3. **Pacing & Pickups**: Gradually ramp scroll speed with a capped maximum, spawning coin lines (guiding safe paths), shield (absorbs 1 hit), and magnet (pulls nearby coins).
+  4. **Best Distance Persistence**: Display distance/score + best record persisted via `sys.save`.
+            """.trimIndent()
+        ),
+        GameSkill(
+            id = ID_PERFORMANCE_OPT,
+            name = "手机性能优化与防卡顿",
+            shortLabel = "性能优化",
+            summary = "dt 限幅防穿透、距离平方检测、实体数量上限与减少每帧 GC 分配",
+            category = GameSkillCategory.MOBILE_ARCH,
+            isBuiltIn = true,
+            promptInstructions = """
+- Apply **Mobile Performance & Stability Best Practices**:
+  1. **Clamp Delta Time**: Start `update(self, dt)` with `dt = math.min(dt, 0.05)` so app switches or frame spikes never tunnel entities through walls.
+  2. **Avoid Sqrt in Hot Loops**: Compare distances using squared values (`dx*dx + dy*dy <= r*r`) instead of `math.sqrt` during collision/targeting checks.
+  3. **Entity Caps & Cleanup**: Cap active bullets/particles/enemies (e.g., max 80 bullets, 40 enemies) and recycle or `go.delete` anything that leaves the viewport immediately.
+  4. **Low Allocation Updates**: Reuse vectors/tables where practical, and only refresh HUD `gui.set_text` when the displayed value actually changes.
+            """.trimIndent()
         )
     )
 
@@ -185,17 +279,32 @@ object BuiltInGameSkills {
         GameSkillComboPreset(
             id = "combo_platformer",
             labelZh = "平台动作套装",
-            skillIds = setOf(ID_PLATFORMER, ID_GAME_JUICE, ID_LEVEL_DESIGN, ID_MOBILE_UI)
+            skillIds = setOf(ID_PLATFORMER, ID_GAME_JUICE, ID_LEVEL_DESIGN, ID_AUDIO_SFX, ID_MOBILE_UI)
         ),
         GameSkillComboPreset(
             id = "combo_shmup",
             labelZh = "弹幕射击套装",
-            skillIds = setOf(ID_BULLET_HELL, ID_GAME_JUICE, ID_PIXEL_SHADER, ID_MOBILE_UI)
+            skillIds = setOf(ID_BULLET_HELL, ID_GAME_JUICE, ID_PIXEL_SHADER, ID_PERFORMANCE_OPT, ID_MOBILE_UI)
         ),
         GameSkillComboPreset(
             id = "combo_roguelike",
             labelZh = "地牢肉鸽套装",
-            skillIds = setOf(ID_ROGUELIKE, ID_GAME_JUICE, ID_DEFOLD_ARCH, ID_MOBILE_UI)
+            skillIds = setOf(ID_ROGUELIKE, ID_GAME_JUICE, ID_DEFOLD_ARCH, ID_PERFORMANCE_OPT, ID_MOBILE_UI)
+        ),
+        GameSkillComboPreset(
+            id = "combo_rpg",
+            labelZh = "剧情 RPG 套装",
+            skillIds = setOf(ID_RPG_DIALOGUE, ID_ROGUELIKE, ID_AUDIO_SFX, ID_DEFOLD_ARCH, ID_MOBILE_UI)
+        ),
+        GameSkillComboPreset(
+            id = "combo_tower",
+            labelZh = "塔防策略套装",
+            skillIds = setOf(ID_TOWER_DEFENSE, ID_LEVEL_DESIGN, ID_AUDIO_SFX, ID_PERFORMANCE_OPT, ID_MOBILE_UI)
+        ),
+        GameSkillComboPreset(
+            id = "combo_casual",
+            labelZh = "休闲跑酷/消除",
+            skillIds = setOf(ID_MATCH_PUZZLE, ID_ENDLESS_RUNNER, ID_GAME_JUICE, ID_AUDIO_SFX, ID_MOBILE_UI)
         )
     )
 }
